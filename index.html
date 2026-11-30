@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LAMs – Local Appetising Meals</title>
+<style>
+:root{--bg:#f6efe3;--card:#fffaf1;--ink:#2a2118;--mute:#7a6a58;--acc:#b8862b;--line:#e3d5bd;--ok:#2f7d4f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17130e;--card:#211b14;--ink:#f3e9d7;--mute:#a99a85;--acc:#d9a441;--line:#3a3025;--ok:#5fc287}}
+:root[data-theme="dark"]{--bg:#17130e;--card:#211b14;--ink:#f3e9d7;--mute:#a99a85;--acc:#d9a441;--line:#3a3025;--ok:#5fc287}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0 auto;background:var(--bg);color:var(--ink);font-family:Georgia,serif;max-width:560px;padding:14px 14px 90px}
+h1{font-size:22px;margin:4px 0 0}h2{font-size:17px;margin:20px 0 8px}
+.sub,.note{color:var(--mute);font-size:13px;font-family:system-ui,sans-serif}.note{font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0;font-family:system-ui,sans-serif}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.price{color:var(--acc);font-weight:700}
+.b{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;font-family:system-ui,sans-serif}
+.g{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;font-family:system-ui,sans-serif}
+.wa{display:inline-block;text-decoration:none;background:#25a244;color:#fff;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;font-family:system-ui,sans-serif;margin:4px 4px 0 0}
+input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:15px;margin:4px 0;font-family:system-ui,sans-serif}
+.opt{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.opt label{flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px}
+.opt label.off{opacity:.5}
+.opt input{width:auto;margin-right:6px}
+.big{font-size:44px;font-weight:700;text-align:center;color:var(--acc);letter-spacing:2px;margin:6px 0}
+.pill{padding:3px 10px;border-radius:99px;font-size:12px;background:var(--line);font-family:system-ui,sans-serif}
+.star{background:var(--acc);color:#fff}
+.steps{display:flex;gap:4px;margin:10px 0}.steps i{flex:1;height:5px;border-radius:3px;background:var(--line)}.steps i.on{background:var(--ok)}
+.banner{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--ok);color:#fff;padding:14px;border-radius:12px;font-family:system-ui,sans-serif;text-align:center;max-width:536px;margin:auto;display:none;z-index:9}
+</style></head><body>
+<h1 id="hd">LAMs</h1>
+<div class="sub" id="sb">Local Appetising Meals · Botshabelo E, Section 513<br>Elegant home-made meals &amp; traditional favourites at a low cost</div>
+<div id="st" class="note" style="margin-top:8px"></div>
+<div id="app"></div><div id="ban" class="banner"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== PASTE YOUR SUPABASE DETAILS HERE =====
+var SB_URL='YOUR_SUPABASE_URL',SB_KEY='YOUR_SUPABASE_ANON_KEY';
+// ============================================
+var sb=null,user=null,S={menu:[],orders:[],settings:[],drivers:[]},cart={},myId=null,form={type:'collect',pay:'cash',name:'',phone:'',addr:''},seen={},first=true,F=0,ready=false,AC=null;
+var ST={new:'Order received',preparing:'Being prepared',ready:'Ready',out:'Out for delivery',done:'Completed'},PAY={cash:'Cash',eft:'EFT / transfer',card:'Card'},KITCHEN='27659323298';
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function R(n){return 'R'+Number(n).toFixed(2).replace('.00','')}
+function hm(t){return new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
+function mm(ms){if(ms<=0)return null;var s=Math.ceil(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function norm(p){p=String(p).replace(/\D/g,'');return p[0]==='0'?'27'+p.slice(1):p}
+function wa(n,t){return 'https://wa.me/'+n+'?text='+encodeURIComponent(t)}
+function isAd(){return location.hash==='#admin'}
+try{myId=localStorage.getItem('lams_order')}catch(e){}
+function ordText(o){return '*NEW LAMs ORDER*\n'+o.name+' ('+o.phone+')\n'+o.items.map(function(i){return i.q+'x '+i.n}).join('\n')+'\nTotal: '+R(o.total)+'\n'+(o.type==='delivery'?'DELIVERY to: '+o.addr:'COLLECTION')+'\nPayment: '+PAY[o.pay]}
+function fail(){ping('Not saved','Could not save – check your connection or sign-in')}
+function fromOrder(r){return{id:r.id,name:r.name,phone:r.phone,addr:r.addr||'',type:r.type,pay:r.pay,items:r.items,total:+r.total,status:r.status,createdAt:+new Date(r.created_at),readyAt:r.ready_at?+new Date(r.ready_at):null,prepMin:r.prep_min,driver:r.driver||''}}
+function fromMenu(r){return{id:r.id,name:r.name,desc:r.description,price:+r.price,special:r.special,soldOut:r.sold_out}}
+function ok(){return !!user}
+function C(){var d=S.settings[0]||{};return{deliveryOn:!!d.delivery_on,drivers:S.drivers,fee:d.fee==null?20:+d.fee}}
+function loadPub(){return Promise.all([sb.from('menu').select('*').order('created_at'),sb.from('settings').select('*')]).then(function(r){if(r[0].data)S.menu=r[0].data.map(fromMenu);if(r[1].data)S.settings=r[1].data;render()})}
+function loadAdmin(){if(!user)return;return Promise.all([sb.from('orders').select('*').neq('status','done').order('created_at'),sb.from('drivers').select('*')]).then(function(r){if(r[0].data)S.orders=r[0].data.map(fromOrder);if(r[1].data)S.drivers=r[1].data;notes();render()})}
+function poll(){if(isAd()||!myId)return;sb.rpc('get_order',{p_id:myId}).then(function(r){var o=r.data&&r.data[0];if(o){S.orders=[fromOrder(o)];notes();render()}})}
+function save(c,id,d){if(c==='orders')return sb.rpc('place_order',{p_name:d.name,p_phone:d.phone,p_addr:d.addr,p_type:d.type,p_pay:d.pay,p_items:d.items}).then(function(r){if(r.error){fail();return null}return{id:r.data}});
+ return sb.from('menu').insert({name:d.name,description:d.desc,price:d.price,special:d.special,sold_out:false}).then(function(r){if(r.error)fail();return loadPub()})}
+function patch(c,id,p){var u={};
+ if(c==='orders'){if('status' in p)u.status=p.status;if('readyAt' in p)u.ready_at=new Date(p.readyAt).toISOString();if('prepMin' in p)u.prep_min=p.prepMin;if('driver' in p)u.driver=p.driver}
+ else{if('special' in p)u.special=p.special;if('soldOut' in p)u.sold_out=p.soldOut;if('price' in p)u.price=p.price}
+ return sb.from(c).update(u).eq('id',id).then(function(r){if(r.error)fail();return c==='orders'?loadAdmin():loadPub()})}
+function del(c,id){sb.from(c).delete().eq('id',id).then(function(){loadPub()})}
+function setCfg(p){var c=C(),a=[];
+ if('deliveryOn' in p||'fee' in p)a.push(sb.from('settings').upsert({id:'main',delivery_on:'deliveryOn' in p?p.deliveryOn:c.deliveryOn,fee:'fee' in p?p.fee:c.fee}));
+ if(p.drivers){var keep=p.drivers.filter(function(d){return d.id}).map(function(d){return d.id});
+  S.drivers.forEach(function(d){if(keep.indexOf(d.id)<0)a.push(sb.from('drivers').delete().eq('id',d.id))});
+  p.drivers.forEach(function(d){if(!d.id)a.push(sb.from('drivers').insert({name:d.name,phone:d.phone}))})}
+ return Promise.all(a).then(function(){return Promise.all([loadPub(),loadAdmin()])})}
+function gate(){return '<div class="card"><b>Owner login</b><input id="em" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button class="b" style="width:100%" data-act="pin">Log in</button></div>'}
+function beep(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();[0,.35,.7].forEach(function(d){var o=AC.createOscillator(),g=AC.createGain();o.frequency.value=880;g.gain.value=.25;o.connect(g);g.connect(AC.destination);o.start(AC.currentTime+d);o.stop(AC.currentTime+d+.2)})}catch(e){}}
+function ask(){try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}}
+function ping(t,b){var el=$('ban');el.textContent=b;el.style.display='block';setTimeout(function(){el.style.display='none'},7000);try{if(window.Notification&&Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
+function notes(){var m=S.orders.find(function(o){return o.id===myId}),k=function(o){return o.status+'|'+o.readyAt};
+ if(!isAd()&&m&&seen[m.id]&&seen[m.id]!==k(m))ping('LAMs',m.status==='preparing'?'Your food is being prepared – ready by '+hm(m.readyAt):'Your order: '+ST[m.status]);
+ if(!first&&isAd()&&ok())S.orders.forEach(function(o){if(!(o.id in seen)){ping('New order','New order from '+o.name);beep()}});
+ S.orders.forEach(function(o){seen[o.id]=k(o)});first=false;
+ var n=S.orders.filter(function(o){return o.status==='new'}).length;document.title=isAd()?(n?'('+n+') ':'')+'LAMs Kitchen':'LAMs – Order food'}
+function tot(){var t=0;S.menu.forEach(function(m){t+=(cart[m.id]||0)*m.price});return t}
+function item(i){return '<div class="card row"><div><b>'+esc(i.name)+'</b>'+(i.special?' <span class="pill star">Special</span>':'')+'<div class="sub">'+esc(i.desc||'')+'</div><span class="price">'+R(i.price)+'</span></div>'+(i.soldOut?'<span class="pill">Sold out</span>':'<div class="row"><button class="g" data-act="minus" data-id="'+i.id+'">−</button><b>'+(cart[i.id]||0)+'</b><button class="b" data-act="add" data-id="'+i.id+'">+</button></div>')+'</div>'}
+function cust(){var c=C(),m=S.orders.find(function(o){return o.id===myId}),h=m?track(m):'',sp=S.menu.filter(function(i){return i.special}),rg=S.menu.filter(function(i){return!i.special});
+ if(!c.deliveryOn&&form.type==='delivery')form.type='collect';var dl=form.type==='delivery';
+ if(!S.menu.length)h+='<div class="card sub">Our menu is coming soon. Please check back shortly.</div>';
+ if(sp.length)h+='<h2>★ Today’s specials</h2>'+sp.map(item).join('');
+ if(rg.length)h+='<h2>Menu</h2>'+rg.map(item).join('');
+ var t=tot();if(t>0){h+='<h2>Your details</h2><div class="card"><input id="fn" placeholder="Your name" value="'+esc(form.name)+'"><input id="fp" type="tel" placeholder="Phone number" value="'+esc(form.phone)+'">'+
+ '<b class="sub">How do you want it?</b><div class="opt"><label><input type="radio" name="ty" value="collect"'+(!dl?' checked':'')+'>Collect at store</label><label class="'+(c.deliveryOn?'':'off')+'"><input type="radio" name="ty" value="delivery"'+(dl?' checked':'')+(c.deliveryOn?'':' disabled')+'>Delivery'+(c.deliveryOn?' (+'+R(c.fee)+')':'<br><span class="note">Not available at the moment</span>')+'</label></div>'+
+ (dl?'<textarea id="fa" rows="2" placeholder="Delivery address in Botshabelo">'+esc(form.addr)+'</textarea>':'')+
+ '<b class="sub">Payment</b><div class="opt">'+['cash','eft','card'].map(function(p){return '<label><input type="radio" name="py" value="'+p+'"'+(form.pay===p?' checked':'')+'>'+(p==='cash'?'Cash on '+(dl?'delivery':'collection'):p==='card'?'Card on arrival':PAY[p])+'</label>'}).join('')+'</div></div>'+
+ '<div class="card row"><b>Total</b><span class="price">'+R(t+(dl?c.fee:0))+'</span></div><button class="b" style="width:100%;padding:14px" data-act="place">Place order</button>'}
+ return h}
+function track(o){var ord=['new','preparing','ready','out','done'],ix=ord.indexOf(o.status),l=o.readyAt?mm(o.readyAt-Date.now()):null,h='<div class="card"><div class="row"><b>Your order</b><span class="pill">'+ST[o.status]+'</span></div><div class="steps">'+ord.map(function(s,i){return '<i class="'+(i<=ix?'on':'')+'"></i>'}).join('')+'</div>';
+ if(o.status==='new')h+='<div class="sub">Waiting for the kitchen to confirm and give you a time…</div><a class="wa" href="'+wa(KITCHEN,ordText(o))+'" target="_blank" rel="noopener">Send order to kitchen on WhatsApp</a>';
+ if(o.status==='preparing')h+='<div class="sub" style="text-align:center">Ready in</div><div class="big" id="cd">'+(l||'Almost there…')+'</div><div class="sub" style="text-align:center">Estimated ready by '+hm(o.readyAt)+'</div>';
+ if(o.status==='ready')h+='<div class="big" style="font-size:24px">'+(o.type==='delivery'?'Ready – waiting for the driver':'Ready for collection!')+'</div>';
+ if(o.status==='out')h+='<div class="big" style="font-size:24px">On its way to you</div>'+(o.driver?'<div class="sub" style="text-align:center">Driver: '+esc(o.driver)+'</div>':'');
+ if(o.status==='done')h+='<div class="sub">Enjoy your meal! Thank you for supporting our small business ♥</div><button class="g" data-act="new" style="margin-top:8px">Start a new order</button>';
+ return h+'<div class="sub" style="margin-top:6px">'+o.items.map(function(i){return i.q+'× '+esc(i.n)}).join(', ')+' · '+R(o.total)+' · '+PAY[o.pay]+'</div></div>'}
+function ords(){var c=C(),a=S.orders.filter(function(o){return o.status!=='done'}).sort(function(x,y){return x.createdAt-y.createdAt}),h=a.length?'':'<div class="card sub">No active orders.</div>';
+ a.forEach(function(o){var l=o.readyAt?mm(o.readyAt-Date.now()):null,i=o.id;
+ h+='<div class="card"><div class="row"><b>'+esc(o.name)+'</b><span class="pill">'+ST[o.status]+'</span></div><div class="sub">'+esc(o.phone)+' · '+(o.type==='delivery'?'Deliver: '+esc(o.addr):'Collect')+'</div><div style="margin:6px 0">'+o.items.map(function(x){return x.q+'× '+esc(x.n)}).join('<br>')+'</div><div class="sub">'+R(o.total)+' · '+PAY[o.pay]+'</div>';
+ if(o.status==='new')h+='<div class="sub" style="margin-top:8px">Ready in how many minutes?</div><div class="opt">'+[10,15,30,45,60].map(function(n){return '<button class="b" data-act="eta" data-id="'+i+'" data-n="'+n+'" style="flex:1">'+n+'</button>'}).join('')+'<button class="g" data-act="etax" data-id="'+i+'">Other</button></div>';
+ if(o.status==='preparing')h+='<div class="sub">Countdown: <b class="cd2" data-r="'+o.readyAt+'">'+(l||'due now')+'</b> · ready by '+hm(o.readyAt)+'</div><button class="b" data-act="st" data-id="'+i+'" data-to="ready" style="margin-top:6px">Mark ready</button> <button class="g" data-act="plus" data-id="'+i+'">+10 min</button>';
+ if(o.status==='ready'){if(o.type==='collect')h+='<button class="b" data-act="st" data-id="'+i+'" data-to="done">Collected – complete</button>';else h+=c.drivers.length?'<div class="sub">Send to a driver:</div>'+c.drivers.map(function(d,k){return '<a class="wa" data-act="drv" data-id="'+i+'" data-k="'+k+'" target="_blank" rel="noopener" href="'+wa(norm(d.phone),ordText(o))+'">'+esc(d.name)+'</a>'}).join('')+'<br><button class="g" data-act="st" data-id="'+i+'" data-to="out" style="margin-top:6px">Out for delivery (no driver)</button>':'<div class="sub">No drivers added yet.</div><button class="g" data-act="st" data-id="'+i+'" data-to="out">Out for delivery</button>'}
+ if(o.status==='out')h+='<div class="sub">Driver: '+esc(o.driver||'–')+'</div><button class="b" data-act="st" data-id="'+i+'" data-to="done">Delivered – complete</button>';
+ h+='<div><a class="wa" style="background:var(--line);color:var(--ink)" href="https://wa.me/'+norm(o.phone)+'" target="_blank" rel="noopener">WhatsApp customer</a></div></div>'});return h}
+function mgr(){var c=C(),h='<h2>Delivery</h2><div class="card"><div class="row"><b>Delivery is '+(c.deliveryOn?'ON':'OFF')+'</b><button class="b" data-act="tdel">Turn '+(c.deliveryOn?'off':'on')+'</button></div><div class="row"><input id="fee" type="number" inputmode="decimal" placeholder="Delivery fee (R)" value="'+c.fee+'"><button class="g" data-act="fee">Save fee</button></div><b class="sub">Drivers</b>'+
+ c.drivers.map(function(d,k){return '<div class="row" style="margin:6px 0"><span>'+esc(d.name)+' · '+esc(d.phone)+'</span><button class="g" data-act="rmd" data-k="'+k+'">Remove</button></div>'}).join('')+
+ '<input id="dn" placeholder="Driver name"><input id="dp" type="tel" placeholder="Driver WhatsApp number"><button class="b" data-act="adrv" style="width:100%">Add driver</button></div>'+
+ '<h2>Menu &amp; specials</h2><div class="card"><input id="mn" placeholder="Dish name"><input id="md" placeholder="Short description"><input id="mp" type="number" inputmode="decimal" placeholder="Price (R)"><label class="sub"><input type="checkbox" id="ms" style="width:auto"> Make it a special</label><button class="b" data-act="aitem" style="width:100%;margin-top:6px">Add product</button></div>';
+ S.menu.forEach(function(i){h+='<div class="card"><div class="row"><div><b>'+esc(i.name)+'</b> <span class="price">'+R(i.price)+'</span></div><span class="pill'+(i.special?' star':'')+'">'+(i.special?'Special':'Regular')+'</span></div><div class="opt"><button class="g" data-act="spec" data-id="'+i.id+'">'+(i.special?'Remove special':'Make special')+'</button><button class="g" data-act="sold" data-id="'+i.id+'">'+(i.soldOut?'Back in stock':'Sold out')+'</button><button class="g" data-act="pr" data-id="'+i.id+'">Price</button><button class="g" data-act="rm" data-id="'+i.id+'">Delete</button></div></div>'});
+ return h+'<button class="g" data-act="out">Log out</button>'}
+function render(){var a=$('app'),f=document.activeElement;
+ $('hd').textContent=isAd()?'LAMs Kitchen':'LAMs';
+ if(isAd()){if(!ok()){a.innerHTML=gate();return}
+  if(!$('ord')){a.innerHTML='<h2>Incoming orders</h2><div id="ord"></div><div id="mgr"></div>';$('mgr').innerHTML=mgr()}
+  $('ord').innerHTML=ords();if(!(f&&$('mgr').contains(f)&&/INPUT/.test(f.tagName)))$('mgr').innerHTML=mgr();return}
+ if(f&&/INPUT|TEXTAREA/.test(f.tagName)&&!F)return;a.innerHTML=cust()}
+function keep(){[['fn','name'],['fp','phone'],['fa','addr']].forEach(function(p){var e=$(p[0]);if(e)form[p[1]]=e.value})}
+function v(i){var e=$(i);return e?e.value.trim():''}
+function go(fn){F=1;fn();F=0}
+document.addEventListener('change',function(e){var t=e.target;if(t.name==='ty'){keep();form.type=t.value;go(render)}if(t.name==='py')form.pay=t.value});
+document.addEventListener('click',function(e){var b=e.target.closest('[data-act]');if(!b)return;var a=b.dataset.act,id=b.dataset.id,o=S.orders.find(function(x){return x.id===id}),m=S.menu.find(function(x){return x.id===id}),c=C();
+ if(a==='add'){keep();cart[id]=(cart[id]||0)+1;go(render)}
+ else if(a==='minus'){keep();cart[id]=Math.max(0,(cart[id]||0)-1);go(render)}
+ else if(a==='new'){myId=null;try{localStorage.removeItem('lams_order')}catch(x){}go(render)}
+ else if(a==='place'){keep();var dl=form.type==='delivery';if(!form.name||!form.phone||(dl&&!form.addr)){alert('Please fill in your name, phone'+(dl?' and address':'')+'.');return}
+  var items=S.menu.filter(function(x){return cart[x.id]}).map(function(x){return{id:x.id,n:x.name,q:cart[x.id],p:x.price}}),nid='o'+Date.now();ask();myId=nid;try{localStorage.setItem('lams_order',nid)}catch(x){}
+  var d={name:form.name,phone:form.phone,addr:dl?form.addr:'',type:form.type,pay:form.pay,items:items,total:tot()+(dl?c.fee:0),status:'new',createdAt:Date.now(),readyAt:null,prepMin:null,driver:''};cart={};go(function(){save('orders',nid,d).then(function(r){if(r&&r.id){myId=r.id;try{localStorage.setItem('lams_order',r.id)}catch(x){}}poll();go(render);scrollTo(0,0)})})}
+ else if(a==='pin'){sb.auth.signInWithPassword({email:v('em'),password:$('pw').value}).then(function(r){if(r.error)alert('Wrong email or password');else ask()})}
+ else if(a==='out'){sb.auth.signOut()}
+ else if(a==='eta')patch('orders',id,{status:'preparing',prepMin:+b.dataset.n,readyAt:Date.now()+b.dataset.n*60000});
+ else if(a==='etax'){var n=parseInt(prompt('Ready in how many minutes?'),10);if(n>0)patch('orders',id,{status:'preparing',prepMin:n,readyAt:Date.now()+n*60000})}
+ else if(a==='plus')patch('orders',id,{readyAt:o.readyAt+600000,prepMin:(o.prepMin||0)+10});
+ else if(a==='st')patch('orders',id,{status:b.dataset.to});
+ else if(a==='drv')patch('orders',id,{status:'out',driver:c.drivers[b.dataset.k].name});
+ else if(a==='tdel')setCfg({deliveryOn:!c.deliveryOn});
+ else if(a==='fee'){var f=parseFloat(v('fee'));if(f>=0)setCfg({fee:f})}
+ else if(a==='adrv'){var dn=v('dn'),dp=v('dp');if(dn&&dp.replace(/\D/g,'').length>=9)setCfg({drivers:c.drivers.concat([{name:dn,phone:dp}])});else alert('Enter the driver name and number')}
+ else if(a==='rmd')setCfg({drivers:c.drivers.filter(function(x,k){return k!=b.dataset.k})});
+ else if(a==='aitem'){var n2=v('mn'),pr=parseFloat(v('mp'));if(!n2||!(pr>=0)){alert('Enter a name and price');return}save('menu','m'+Date.now(),{name:n2,desc:v('md'),price:pr,special:$('ms').checked,soldOut:false}).then(function(){go(function(){$('mgr').innerHTML=mgr()})})}
+ else if(a==='spec')patch('menu',id,{special:!m.special});
+ else if(a==='sold')patch('menu',id,{soldOut:!m.soldOut});
+ else if(a==='pr'){var np=parseFloat(prompt('New price (R)',m.price));if(np>=0)patch('menu',id,{price:np})}
+ else if(a==='rm'){if(confirm('Delete '+m.name+'?'))del('menu',id)}});
+window.onhashchange=function(){$('app').innerHTML='';$('sb').style.display=isAd()?'none':'';notes();go(render)};
+setInterval(function(){var c=$('cd'),m=S.orders.find(function(o){return o.id===myId});if(c&&m&&m.readyAt)c.textContent=mm(m.readyAt-Date.now())||'Almost there…';document.querySelectorAll('.cd2').forEach(function(e){e.textContent=mm(e.dataset.r-Date.now())||'due now'})},1000);
+$('sb').style.display=isAd()?'none':'';render();
+(async function(){
+ if(SB_URL.indexOf('YOUR_')===0){$('st').textContent='Add your Supabase URL and key at the top of the file.';return}
+ sb=supabase.createClient(SB_URL,SB_KEY);
+ var s=await sb.auth.getSession();user=s.data.session&&s.data.session.user;
+ sb.auth.onAuthStateChange(function(e,ss){user=ss&&ss.user;$('app').innerHTML='';loadAdmin();render()});
+ ready=true;await loadPub();loadAdmin();
+ sb.channel('live').on('postgres_changes',{event:'*',schema:'public',table:'menu'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'settings'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'orders'},loadAdmin).on('postgres_changes',{event:'*',schema:'public',table:'drivers'},loadAdmin).subscribe();
+ setInterval(poll,5000);poll();
+})();
+</script></body></html>
