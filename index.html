@@ -25,7 +25,7 @@ input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radiu
 .pill{padding:3px 10px;border-radius:99px;font-size:12px;background:var(--line);font-family:system-ui,sans-serif}
 .star{background:var(--acc);color:#fff}
 .steps{display:flex;gap:4px;margin:10px 0}.steps i{flex:1;height:5px;border-radius:3px;background:var(--line)}.steps i.on{background:var(--ok)}
-.banner{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--ok);color:#fff;padding:14px;border-radius:12px;font-family:system-ui,sans-serif;text-align:center;max-width:536px;margin:auto;display:none;z-index:9}
+.banner{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:calc(100% - 40px);max-width:340px;background:var(--ok);color:#fff;padding:22px 18px;border-radius:16px;font-family:system-ui,sans-serif;font-size:17px;font-weight:600;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35);display:none;z-index:99}
 </style></head><body>
 <h1 id="hd">LAMs</h1>
 <div class="sub" id="sb">Local Appetising Meals · Botshabelo E, Section 513<br>Elegant home-made meals &amp; traditional favourites at a low cost</div>
@@ -34,9 +34,10 @@ input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radiu
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // ===== PASTE YOUR SUPABASE DETAILS HERE =====
-var SB_URL='https://xxchcqzvxcqblbcugdhl.supabase.co',SB_KEY='sb_publishable_20kynMb7hqPIkuEGtaVjgg_f7KI9osb';
+var SB_URL='YOUR_SUPABASE_URL',SB_KEY='YOUR_SUPABASE_ANON_KEY';
 // ============================================
-var sb=null,user=null,S={menu:[],orders:[],settings:[],drivers:[]},cart={},myId=null,form={type:'collect',pay:'cash',name:'',phone:'',addr:''},seen={},first=true,F=0,ready=false,AC=null;
+var ADMIN=false;
+var sb=null,user=null,owner=false,authOpen=false,authMode='up',profile=null,dismissed=null,S={menu:[],orders:[],settings:[],drivers:[]},cart={},myId=null,form={type:'collect',pay:'cash',name:'',phone:'',addr:''},seen={},first=true,F=0,ready=false,AC=null;
 var ST={new:'Order received',preparing:'Being prepared',ready:'Ready',out:'Out for delivery',done:'Completed'},PAY={cash:'Cash',eft:'EFT / transfer',card:'Card'},KITCHEN='27659323298';
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -45,17 +46,22 @@ function hm(t){return new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'
 function mm(ms){if(ms<=0)return null;var s=Math.ceil(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function norm(p){p=String(p).replace(/\D/g,'');return p[0]==='0'?'27'+p.slice(1):p}
 function wa(n,t){return 'https://wa.me/'+n+'?text='+encodeURIComponent(t)}
-function isAd(){return location.hash==='#admin'}
-try{myId=localStorage.getItem('lams_order')}catch(e){}
+function isAd(){return ADMIN}
 function ordText(o){return '*NEW LAMs ORDER*\n'+o.name+' ('+o.phone+')\n'+o.items.map(function(i){return i.q+'x '+i.n}).join('\n')+'\nTotal: '+R(o.total)+'\n'+(o.type==='delivery'?'DELIVERY to: '+o.addr:'COLLECTION')+'\nPayment: '+PAY[o.pay]}
 function fail(){ping('Not saved','Could not save – check your connection or sign-in')}
-function fromOrder(r){return{id:r.id,name:r.name,phone:r.phone,addr:r.addr||'',type:r.type,pay:r.pay,items:r.items,total:+r.total,status:r.status,createdAt:+new Date(r.created_at),readyAt:r.ready_at?+new Date(r.ready_at):null,prepMin:r.prep_min,driver:r.driver||''}}
 function fromMenu(r){return{id:r.id,name:r.name,desc:r.description,price:+r.price,special:r.special,soldOut:r.sold_out}}
-function ok(){return !!user}
 function C(){var d=S.settings[0]||{};return{deliveryOn:!!d.delivery_on,drivers:S.drivers,fee:d.fee==null?20:+d.fee}}
+function fromOrder(r){return{id:r.id,name:r.name,phone:r.phone,addr:r.addr||'',type:r.type,pay:r.pay,items:r.items,total:+r.total,status:r.status,createdAt:+new Date(r.created_at),readyAt:r.ready_at?+new Date(r.ready_at):null,prepMin:r.prep_min,driver:r.driver||'',acct:r.profiles||null}}
+function ok(){return owner}
+function who(){if(!user){owner=false;profile=null;return Promise.resolve()}
+ return Promise.all([sb.from('admins').select('user_id').eq('user_id',user.id),sb.from('profiles').select('*').eq('id',user.id).maybeSingle()]).then(function(r){owner=!!(r[0].data&&r[0].data.length);profile=r[1].data;if(profile){form.name=form.name||profile.name||'';form.phone=form.phone||profile.phone||''}})}
+function loadAdmin(){if(!owner)return;return Promise.all([sb.from('orders').select('*, profiles(name,phone,email)').neq('status','done').order('created_at'),sb.from('drivers').select('*')]).then(function(r){if(r[0].data)S.orders=r[0].data.map(fromOrder);if(r[1].data)S.drivers=r[1].data;notes();render()})}
+function poll(){if(ADMIN||!user)return;sb.from('orders').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(1).then(function(r){var o=r.data&&r.data[0];if(o&&o.id!==dismissed){myId=o.id;S.orders=[fromOrder(o)]}else{myId=null;S.orders=[]}notes();render()})}
+function gate(){if(user&&!owner)return '<div class="card"><b>This account is not the owner account.</b><button class="g" data-act="out" style="margin-top:8px">Log out</button></div>';return '<div class="card"><b>Owner login</b><input id="em" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button class="b" style="width:100%" data-act="pin">Log in</button></div>'}
+function acct(){if(user)return '<div class="card row"><span class="sub">Signed in as <b>'+esc((profile&&profile.name)||user.email)+'</b></span><button class="g" data-act="logout">Log out</button></div>';
+ if(!authOpen)return '<div class="card row"><span class="sub">Already registered?</span><button class="g" data-act="authopen">Log in / Register</button></div>';
+ var up=authMode==='up';return '<div class="card"><b>'+(up?'Create your account':'Log in')+'</b>'+(up?'<input id="an" placeholder="Your name" autocomplete="name"><input id="aph" type="tel" placeholder="Phone number" autocomplete="tel">':'')+'<input id="ae" type="email" placeholder="Email" autocomplete="username"><input id="ap" type="password" placeholder="Password (6+ characters)" autocomplete="'+(up?'new-password':'current-password')+'"><button class="b" style="width:100%" data-act="authgo">'+(up?'Register':'Log in')+'</button><div class="row" style="margin-top:8px"><button class="g" data-act="authmode">'+(up?'I already have an account':'New here? Register')+'</button><button class="g" data-act="authx">Close</button></div></div>'}
 function loadPub(){return Promise.all([sb.from('menu').select('*').order('created_at'),sb.from('settings').select('*')]).then(function(r){if(r[0].data)S.menu=r[0].data.map(fromMenu);if(r[1].data)S.settings=r[1].data;render()})}
-function loadAdmin(){if(!user)return;return Promise.all([sb.from('orders').select('*').neq('status','done').order('created_at'),sb.from('drivers').select('*')]).then(function(r){if(r[0].data)S.orders=r[0].data.map(fromOrder);if(r[1].data)S.drivers=r[1].data;notes();render()})}
-function poll(){if(isAd()||!myId)return;sb.rpc('get_order',{p_id:myId}).then(function(r){var o=r.data&&r.data[0];if(o){S.orders=[fromOrder(o)];notes();render()}})}
 function save(c,id,d){if(c==='orders')return sb.rpc('place_order',{p_name:d.name,p_phone:d.phone,p_addr:d.addr,p_type:d.type,p_pay:d.pay,p_items:d.items}).then(function(r){if(r.error){fail();return null}return{id:r.data}});
  return sb.from('menu').insert({name:d.name,description:d.desc,price:d.price,special:d.special,sold_out:false}).then(function(r){if(r.error)fail();return loadPub()})}
 function patch(c,id,p){var u={};
@@ -69,7 +75,6 @@ function setCfg(p){var c=C(),a=[];
   S.drivers.forEach(function(d){if(keep.indexOf(d.id)<0)a.push(sb.from('drivers').delete().eq('id',d.id))});
   p.drivers.forEach(function(d){if(!d.id)a.push(sb.from('drivers').insert({name:d.name,phone:d.phone}))})}
  return Promise.all(a).then(function(){return Promise.all([loadPub(),loadAdmin()])})}
-function gate(){return '<div class="card"><b>Owner login</b><input id="em" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button class="b" style="width:100%" data-act="pin">Log in</button></div>'}
 function beep(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();[0,.35,.7].forEach(function(d){var o=AC.createOscillator(),g=AC.createGain();o.frequency.value=880;g.gain.value=.25;o.connect(g);g.connect(AC.destination);o.start(AC.currentTime+d);o.stop(AC.currentTime+d+.2)})}catch(e){}}
 function ask(){try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}}
 function ping(t,b){var el=$('ban');el.textContent=b;el.style.display='block';setTimeout(function(){el.style.display='none'},7000);try{if(window.Notification&&Notification.permission==='granted')new Notification(t,{body:b})}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
@@ -80,7 +85,7 @@ function notes(){var m=S.orders.find(function(o){return o.id===myId}),k=function
  var n=S.orders.filter(function(o){return o.status==='new'}).length;document.title=isAd()?(n?'('+n+') ':'')+'LAMs Kitchen':'LAMs – Order food'}
 function tot(){var t=0;S.menu.forEach(function(m){t+=(cart[m.id]||0)*m.price});return t}
 function item(i){return '<div class="card row"><div><b>'+esc(i.name)+'</b>'+(i.special?' <span class="pill star">Special</span>':'')+'<div class="sub">'+esc(i.desc||'')+'</div><span class="price">'+R(i.price)+'</span></div>'+(i.soldOut?'<span class="pill">Sold out</span>':'<div class="row"><button class="g" data-act="minus" data-id="'+i.id+'">−</button><b>'+(cart[i.id]||0)+'</b><button class="b" data-act="add" data-id="'+i.id+'">+</button></div>')+'</div>'}
-function cust(){var c=C(),m=S.orders.find(function(o){return o.id===myId}),h=m?track(m):'',sp=S.menu.filter(function(i){return i.special}),rg=S.menu.filter(function(i){return!i.special});
+function cust(){var c=C(),m=S.orders.find(function(o){return o.id===myId}),h=acct()+(m?track(m):''),sp=S.menu.filter(function(i){return i.special}),rg=S.menu.filter(function(i){return!i.special});
  if(!c.deliveryOn&&form.type==='delivery')form.type='collect';var dl=form.type==='delivery';
  if(!S.menu.length)h+='<div class="card sub">Our menu is coming soon. Please check back shortly.</div>';
  if(sp.length)h+='<h2>★ Today’s specials</h2>'+sp.map(item).join('');
@@ -100,7 +105,7 @@ function track(o){var ord=['new','preparing','ready','out','done'],ix=ord.indexO
  return h+'<div class="sub" style="margin-top:6px">'+o.items.map(function(i){return i.q+'× '+esc(i.n)}).join(', ')+' · '+R(o.total)+' · '+PAY[o.pay]+'</div></div>'}
 function ords(){var c=C(),a=S.orders.filter(function(o){return o.status!=='done'}).sort(function(x,y){return x.createdAt-y.createdAt}),h=a.length?'':'<div class="card sub">No active orders.</div>';
  a.forEach(function(o){var l=o.readyAt?mm(o.readyAt-Date.now()):null,i=o.id;
- h+='<div class="card"><div class="row"><b>'+esc(o.name)+'</b><span class="pill">'+ST[o.status]+'</span></div><div class="sub">'+esc(o.phone)+' · '+(o.type==='delivery'?'Deliver: '+esc(o.addr):'Collect')+'</div><div style="margin:6px 0">'+o.items.map(function(x){return x.q+'× '+esc(x.n)}).join('<br>')+'</div><div class="sub">'+R(o.total)+' · '+PAY[o.pay]+'</div>';
+ h+='<div class="card"><div class="row"><b>'+esc(o.name)+'</b><span class="pill">'+ST[o.status]+'</span></div><div class="sub">'+esc(o.phone)+' · '+(o.type==='delivery'?'Deliver: '+esc(o.addr):'Collect')+'</div>'+(o.acct?'<div class="sub">Account: '+esc(o.acct.name||'')+' · '+esc(o.acct.email||'')+'</div>':'')+'<div style="margin:6px 0">'+o.items.map(function(x){return x.q+'× '+esc(x.n)}).join('<br>')+'</div><div class="sub">'+R(o.total)+' · '+PAY[o.pay]+'</div>';
  if(o.status==='new')h+='<div class="sub" style="margin-top:8px">Ready in how many minutes?</div><div class="opt">'+[10,15,30,45,60].map(function(n){return '<button class="b" data-act="eta" data-id="'+i+'" data-n="'+n+'" style="flex:1">'+n+'</button>'}).join('')+'<button class="g" data-act="etax" data-id="'+i+'">Other</button></div>';
  if(o.status==='preparing')h+='<div class="sub">Countdown: <b class="cd2" data-r="'+o.readyAt+'">'+(l||'due now')+'</b> · ready by '+hm(o.readyAt)+'</div><button class="b" data-act="st" data-id="'+i+'" data-to="ready" style="margin-top:6px">Mark ready</button> <button class="g" data-act="plus" data-id="'+i+'">+10 min</button>';
  if(o.status==='ready'){if(o.type==='collect')h+='<button class="b" data-act="st" data-id="'+i+'" data-to="done">Collected – complete</button>';else h+=c.drivers.length?'<div class="sub">Send to a driver:</div>'+c.drivers.map(function(d,k){return '<a class="wa" data-act="drv" data-id="'+i+'" data-k="'+k+'" target="_blank" rel="noopener" href="'+wa(norm(d.phone),ordText(o))+'">'+esc(d.name)+'</a>'}).join('')+'<br><button class="g" data-act="st" data-id="'+i+'" data-to="out" style="margin-top:6px">Out for delivery (no driver)</button>':'<div class="sub">No drivers added yet.</div><button class="g" data-act="st" data-id="'+i+'" data-to="out">Out for delivery</button>'}
@@ -125,12 +130,19 @@ document.addEventListener('change',function(e){var t=e.target;if(t.name==='ty'){
 document.addEventListener('click',function(e){var b=e.target.closest('[data-act]');if(!b)return;var a=b.dataset.act,id=b.dataset.id,o=S.orders.find(function(x){return x.id===id}),m=S.menu.find(function(x){return x.id===id}),c=C();
  if(a==='add'){keep();cart[id]=(cart[id]||0)+1;go(render)}
  else if(a==='minus'){keep();cart[id]=Math.max(0,(cart[id]||0)-1);go(render)}
- else if(a==='new'){myId=null;try{localStorage.removeItem('lams_order')}catch(x){}go(render)}
- else if(a==='place'){keep();var dl=form.type==='delivery';if(!form.name||!form.phone||(dl&&!form.addr)){alert('Please fill in your name, phone'+(dl?' and address':'')+'.');return}
-  var items=S.menu.filter(function(x){return cart[x.id]}).map(function(x){return{id:x.id,n:x.name,q:cart[x.id],p:x.price}}),nid='o'+Date.now();ask();myId=nid;try{localStorage.setItem('lams_order',nid)}catch(x){}
-  var d={name:form.name,phone:form.phone,addr:dl?form.addr:'',type:form.type,pay:form.pay,items:items,total:tot()+(dl?c.fee:0),status:'new',createdAt:Date.now(),readyAt:null,prepMin:null,driver:''};cart={};go(function(){save('orders',nid,d).then(function(r){if(r&&r.id){myId=r.id;try{localStorage.setItem('lams_order',r.id)}catch(x){}}poll();go(render);scrollTo(0,0)})})}
- else if(a==='pin'){sb.auth.signInWithPassword({email:v('em'),password:$('pw').value}).then(function(r){if(r.error)alert('Wrong email or password');else ask()})}
- else if(a==='out'){sb.auth.signOut()}
+ else if(a==='new'){dismissed=myId;myId=null;S.orders=[];go(render)}
+ else if(a==='place'){keep();if(!user){authOpen=true;authMode='up';go(render);scrollTo(0,0);ping('Register to order','Please register or log in first so we know whose order it is');return}var dl=form.type==='delivery';if(!form.name||!form.phone||(dl&&!form.addr)){alert('Please fill in your name, phone'+(dl?' and address':'')+'.');return}
+  var items=S.menu.filter(function(x){return cart[x.id]}).map(function(x){return{id:x.id,n:x.name,q:cart[x.id],p:x.price}}),nid='o'+Date.now();ask();
+  var d={name:form.name,phone:form.phone,addr:dl?form.addr:'',type:form.type,pay:form.pay,items:items,total:tot()+(dl?c.fee:0),status:'new',createdAt:Date.now(),readyAt:null,prepMin:null,driver:''};cart={};go(function(){save('orders',nid,d).then(function(r){if(r&&r.id)myId=r.id;poll();go(render);scrollTo(0,0)})})}
+ else if(a==='pin'){sb.auth.signInWithPassword({email:v('em'),password:$('pw').value}).then(function(r){if(r.error)alert(r.error.message);else ask()})}
+ else if(a==='out'||a==='logout'){sb.auth.signOut()}
+ else if(a==='authopen'){authOpen=true;go(render)}
+ else if(a==='authx'){authOpen=false;go(render)}
+ else if(a==='authmode'){authMode=authMode==='up'?'in':'up';go(render)}
+ else if(a==='authgo'){var em=v('ae'),pw=$('ap').value;
+  if(authMode==='in')sb.auth.signInWithPassword({email:em,password:pw}).then(function(r){if(r.error)alert(r.error.message)});
+  else{if(!v('an')||!v('aph')||!em||pw.length<6){alert('Fill in every field (password 6+ characters)');return}
+   sb.auth.signUp({email:em,password:pw,options:{data:{name:v('an'),phone:v('aph')}}}).then(function(r){if(r.error)alert(r.error.message);else if(!r.data.session){alert('Account created. Check your email to confirm it, then log in.');authMode='in';go(render)}})}}
  else if(a==='eta')patch('orders',id,{status:'preparing',prepMin:+b.dataset.n,readyAt:Date.now()+b.dataset.n*60000});
  else if(a==='etax'){var n=parseInt(prompt('Ready in how many minutes?'),10);if(n>0)patch('orders',id,{status:'preparing',prepMin:n,readyAt:Date.now()+n*60000})}
  else if(a==='plus')patch('orders',id,{readyAt:o.readyAt+600000,prepMin:(o.prepMin||0)+10});
@@ -149,12 +161,13 @@ window.onhashchange=function(){$('app').innerHTML='';$('sb').style.display=isAd(
 setInterval(function(){var c=$('cd'),m=S.orders.find(function(o){return o.id===myId});if(c&&m&&m.readyAt)c.textContent=mm(m.readyAt-Date.now())||'Almost there…';document.querySelectorAll('.cd2').forEach(function(e){e.textContent=mm(e.dataset.r-Date.now())||'due now'})},1000);
 $('sb').style.display=isAd()?'none':'';render();
 (async function(){
+ $('ban').onclick=function(){this.style.display='none'};
  if(SB_URL.indexOf('YOUR_')===0){$('st').textContent='Add your Supabase URL and key at the top of the file.';return}
  sb=supabase.createClient(SB_URL,SB_KEY);
- var s=await sb.auth.getSession();user=s.data.session&&s.data.session.user;
- sb.auth.onAuthStateChange(function(e,ss){user=ss&&ss.user;$('app').innerHTML='';loadAdmin();render()});
- ready=true;await loadPub();loadAdmin();
- sb.channel('live').on('postgres_changes',{event:'*',schema:'public',table:'menu'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'settings'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'orders'},loadAdmin).on('postgres_changes',{event:'*',schema:'public',table:'drivers'},loadAdmin).subscribe();
- setInterval(poll,5000);poll();
+ var s=await sb.auth.getSession();user=s.data.session&&s.data.session.user;await who();
+ sb.auth.onAuthStateChange(function(e,ss){setTimeout(function(){user=ss&&ss.user;who().then(function(){authOpen=false;S.orders=[];$('app').innerHTML='';loadAdmin();poll();render()})},0)});
+ ready=true;await loadPub();loadAdmin();poll();
+ sb.channel('live').on('postgres_changes',{event:'*',schema:'public',table:'menu'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'settings'},loadPub).on('postgres_changes',{event:'*',schema:'public',table:'orders'},function(){owner?loadAdmin():poll()}).on('postgres_changes',{event:'*',schema:'public',table:'drivers'},loadAdmin).subscribe();
+ setInterval(function(){owner?loadAdmin():poll()},5000);
 })();
 </script></body></html>
