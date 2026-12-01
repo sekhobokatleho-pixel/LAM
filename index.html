@@ -32,10 +32,8 @@ input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radiu
 <div id="st" class="note" style="margin-top:8px"></div>
 <div id="app"></div><div id="ban" class="banner"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <script>
-// ===== PASTE YOUR SUPABASE DETAILS HERE =====
-var SB_URL='YOUR_SUPABASE_URL',SB_KEY='YOUR_SUPABASE_ANON_KEY';
-// ============================================
 var ADMIN=false;
 var sb=null,user=null,owner=false,authOpen=false,authMode='up',profile=null,dismissed=null,S={menu:[],orders:[],settings:[],drivers:[]},cart={},myId=null,form={type:'collect',pay:'cash',name:'',phone:'',addr:''},seen={},first=true,F=0,ready=false,AC=null;
 var ST={new:'Order received',preparing:'Being prepared',ready:'Ready',out:'Out for delivery',done:'Completed'},PAY={cash:'Cash',eft:'EFT / transfer',card:'Card'},KITCHEN='27659323298';
@@ -162,7 +160,7 @@ setInterval(function(){var c=$('cd'),m=S.orders.find(function(o){return o.id===m
 $('sb').style.display=isAd()?'none':'';render();
 (async function(){
  $('ban').onclick=function(){this.style.display='none'};
- if(SB_URL.indexOf('YOUR_')===0){$('st').textContent='Add your Supabase URL and key at the top of the file.';return}
+ if(typeof SB_URL==='undefined'||SB_URL.indexOf('https://')!==0){$('st').textContent='Open config.js on GitHub and paste your Supabase URL and key.';return}
  sb=supabase.createClient(SB_URL,SB_KEY);
  var s=await sb.auth.getSession();user=s.data.session&&s.data.session.user;await who();
  sb.auth.onAuthStateChange(function(e,ss){setTimeout(function(){user=ss&&ss.user;who().then(function(){authOpen=false;S.orders=[];$('app').innerHTML='';loadAdmin();poll();render()})},0)});
